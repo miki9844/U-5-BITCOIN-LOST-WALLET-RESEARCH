@@ -8,6 +8,30 @@
       "url": "https://airdrops.io/feed/",
       "type": "rss",
       "enabled": true
+    },
+    {
+      "name": "CoinMarketCap Airdrops",
+      "url": "https://coinmarketcap.com/airdrop/",
+      "type": "web",
+      "enabled": true
+    },
+    {
+      "name": "Galxe",
+      "url": "https://app.galxe.com/",
+      "type": "web",
+      "enabled": true
+    },
+    {
+      "name": "Layer3",
+      "url": "https://layer3.xyz/",
+      "type": "web",
+      "enabled": true
+    },
+    {
+      "name": "QuestN",
+      "url": "https://questn.com/",
+      "type": "web",
+      "enabled": true
     }
   ],
   "rules": {
@@ -15,6 +39,7 @@
     "exclude_paid_tasks": true,
     "never_request_seed_phrase": true,
     "never_connect_wallet_automatically": true,
-    "never_sign_transactions": true
+    "never_sign_transactions": true,
+    "require_human_approval": true
   }
 }
