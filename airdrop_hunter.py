@@ -1,309 +1,172 @@
 
-
 import json
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
-
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 from email.utils import parsedate_to_datetime
-from html import unescape
-from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = ROOT / "sources.json"
-REPORTS = ROOT / "reports"
+SOURCES_FILE = ROOT / "sources.json"
+REPORT_DIR = ROOT / "reports"
+JSON_REPORT = REPORT_DIR / "latest.json"
+MD_REPORT = REPORT_DIR / "latest.md"
 
-KEYWORDS = {
-    "airdrop": 10,
-    "testnet": 8,
-    "quest": 7,
-    "rewards": 7,
-    "points": 5,
-    "claim": 6,
-    "incentive": 7,
-    "token": 4,
-    "retroactive": 9,
-    "galxe": 6,
-    "campaign": 5,
-    "mainnet": 5,
-    "early access": 5,
-    "community rewards": 8
-}
-
-PAID_INDICATORS = (
-    "purchase required",
-    "buy our token",
-    "paid entry",
-    "payment required",
-    "subscription required"
-)
-
-MAX_FEED_SIZE = 2_000_000
+USER_AGENT = "U5-Airdrop-Hunter/1.0"
 
 
-def load_config():
-    if not CONFIG.exists():
+def load_sources():
+    if not SOURCES_FILE.exists():
         raise FileNotFoundError("sources.json non trovato")
 
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
-
-    if not isinstance(config.get("sources"), list):
-        raise ValueError("Configurazione sources non valida")
-
-    return config
-
-
-def safe_url(url):
-    try:
-        parsed = urlparse(url.strip())
-        return parsed.scheme == "https" and bool(parsed.netloc)
-    except Exception:
-        return False
+    data = json.loads(SOURCES_FILE.read_text(encoding="utf-8"))
+    return [
+        source for source in data.get("sources", [])
+        if source.get("enabled") and source.get("url")
+    ]
 
 
 def clean_text(value):
-    value = unescape(value or "")
-    value = re.sub(r"<[^>]+>", " ", value)
-    value = re.sub(r"\s+", " ", value)
-    return value.strip()
+    return re.sub(r"\s+", " ", value or "").strip()
 
 
-def parse_date(value):
-    if not value:
-        return None
-
-    try:
-        date = parsedate_to_datetime(value)
-        return date.isoformat()
-    except Exception:
-        pass
-
-    try:
-        return datetime.fromisoformat(
-            value.replace("Z", "+00:00")
-        ).isoformat()
-    except Exception:
-        return None
-
-
-def extract_entry(item):
-    title = ""
-    description = ""
-    link = ""
-    published = None
-
-    for child in item:
-        tag = child.tag.split("}")[-1].lower()
-
-        if tag == "title":
-            title = clean_text("".join(child.itertext()))
-
-        elif tag in ("description", "summary", "content", "encoded"):
-            description += " " + clean_text(
-                "".join(child.itertext())
-            )
-
-        elif tag == "link":
-            candidate = child.attrib.get("href", "") or child.text or ""
-
-            if safe_url(candidate):
-                link = candidate.strip()
-
-        elif tag in ("pubdate", "published", "updated", "date"):
-            published = parse_date(
-                clean_text("".join(child.itertext()))
-            )
-
-    return {
-        "title": title,
-        "description": description.strip()[:1000],
-        "url": link,
-        "published": published
-    }
-
-
-def evaluate_lead(entry, source):
-    title = entry["title"]
-    description = entry["description"]
-
-    combined = (title + " " + description).lower()
-
-    score = sum(
-        points
-        for keyword, points in KEYWORDS.items()
-        if keyword in combined
+def fetch_feed(source):
+    request = urllib.request.Request(
+        source["url"],
+        headers={"User-Agent": USER_AGENT}
     )
 
-    if not title or score < 5:
-        return None
+    with urllib.request.urlopen(request, timeout=25) as response:
+        content = response.read()
 
-    if any(word in combined for word in PAID_INDICATORS):
-        return None
+    root = ET.fromstring(content)
+    items = []
 
-    return {
-        "title": title,
-        "description": description,
-        "url": entry["url"],
-        "published": entry["published"],
-        "source": source.get("name", "Unknown"),
-        "score": score,
-        "status": "UNVERIFIED",
-        "warning": "Legitimacy, eligibility and reward not verified."
-    }
+    for item in root.findall(".//item"):
+        title = clean_text(item.findtext("title"))
+        url = clean_text(item.findtext("link"))
+        description = clean_text(item.findtext("description"))
+        date_text = clean_text(item.findtext("pubDate"))
 
-
-def scan_feed(source):
-    results = []
-
-    url = source.get("url", "")
-
-    if not safe_url(url):
-        return results, "Invalid HTTPS feed URL"
-
-    try:
-        request = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "U5-Airdrop-Hunter/2.0",
-                "Accept": "application/rss+xml, application/atom+xml, application/xml"
-            }
-        )
-
-        with urllib.request.urlopen(request, timeout=20) as response:
-            data = response.read(MAX_FEED_SIZE)
-
-        root = ET.fromstring(data)
-
-        for item in root.iter():
-            tag = item.tag.split("}")[-1].lower()
-
-            if tag not in ("item", "entry"):
-                continue
-
-            entry = extract_entry(item)
-            lead = evaluate_lead(entry, source)
-
-            if lead:
-                results.append(lead)
-
-        return results, None
-
-    except Exception as error:
-        return results, str(error)[:300]
-
-
-def main():
-    config = load_config()
-
-    REPORTS.mkdir(exist_ok=True)
-
-    found = []
-    source_status = []
-
-    for source in config.get("sources", []):
-        if not source.get("enabled", False):
+        if not title or not url:
             continue
 
-        leads, error = scan_feed(source)
-        found.extend(leads)
+        published = ""
+        if date_text:
+            try:
+                published = parsedate_to_datetime(
+                    date_text
+                ).isoformat()
+            except (TypeError, ValueError):
+                published = date_text
 
-        source_status.append({
-            "name": source.get("name", "Unknown"),
-            "status": "ERROR" if error else "OK",
-            "leads_found": len(leads),
-            "error": error
+        items.append({
+            "title": title,
+            "url": url,
+            "description": description[:1000],
+            "source": source.get("name", source["url"]),
+            "published": published,
+            "status": "TO_REVIEW",
+            "budget_eur": 0
         })
 
-    # Remove duplicate links and titles
-    unique = {}
-    for lead in found:
-        key = (
-            lead["url"].lower()
-            if lead["url"]
-            else lead["title"].lower()
-        )
-        unique[key] = lead
+    return items
 
-    found = sorted(
-        unique.values(),
-        key=lambda item: item["score"],
-        reverse=True
-    )
 
-    timestamp = datetime.now(timezone.utc).isoformat()
+def write_reports(report):
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
-    report = {
-        "project": "U-5 AIRDROP HUNTER",
-        "version": "2.0",
-        "generated_at": timestamp,
-        "total_leads": len(found),
-        "sources_checked": len(source_status),
-        "sources": source_status,
-        "leads": found,
-        "safety": {
-            "budget_eur": 0,
-            "free_only": True,
-            "no_deposits": True,
-            "no_seed_phrases": True,
-            "no_automatic_wallet_connections": True,
-            "no_transaction_signing": True,
-            "manual_verification_required": True
-        }
-    }
-
-    (REPORTS / "latest.json").write_text(
+    JSON_REPORT.write_text(
         json.dumps(report, indent=2, ensure_ascii=False),
         encoding="utf-8"
     )
 
     lines = [
-        "# U-5 AIRDROP HUNTER 2.0",
+        "# U-5 AIRDROP HUNTER",
         "",
-        f"Scan: {timestamp}",
-        f"Opportunities found: {len(found)}",
-        f"Sources checked: {len(source_status)}",
+        f"Scansione: {report['date']}",
+        f"Budget: {report['budget']}",
+        f"Opportunità trovate: {len(report['opportunities'])}",
         "",
-        "All opportunities are UNVERIFIED.",
-        "Never deposit funds or share private keys.",
-        "",
-        "## Sources"
+        "## Opportunità"
     ]
 
-    for source in source_status:
-        lines.append(
-            f"- {source['name']}: {source['status']} "
-            f"({source['leads_found']} leads)"
-        )
+    if not report["opportunities"]:
+        lines.append("Nessuna opportunità raccolta.")
 
-    lines.extend(["", "## Opportunities"])
-
-    for lead in found:
+    for item in report["opportunities"]:
         lines.extend([
             "",
-            f"### {lead['title']}",
-            f"Score: {lead['score']}",
-            f"Source: {lead['source']}",
-            f"Published: {lead['published'] or 'Unknown'}",
-            f"Link: {lead['url'] or 'Not available'}",
-            f"Description: {lead['description']}",
-            "Status: UNVERIFIED"
+            f"### {item['title']}",
+            f"- Fonte: {item['source']}",
+            f"- Link: {item['url']}",
+            f"- Stato: {item['status']}",
+            f"- Pubblicazione: {item['published'] or 'Non indicata'}",
+            f"- Descrizione: {item['description'] or 'Non disponibile'}"
         ])
 
-    (REPORTS / "latest.md").write_text(
-        "\n".join(lines),
-        encoding="utf-8"
-    )
+    lines.extend([
+        "",
+        "## Sicurezza",
+        "- Nessuna seed phrase richiesta.",
+        "- Nessuna firma automatica.",
+        "- Nessun deposito o pagamento.",
+        "- Verificare manualmente ogni opportunità prima di partecipare."
+    ])
 
-    print("================================")
-    print("U-5 AIRDROP HUNTER 2.0")
-    print("================================")
-    print(f"Sources checked: {len(source_status)}")
-    print(f"Leads found: {len(found)}")
-    print("Reports generated successfully.")
-    print("================================")
+    MD_REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def scan():
+    opportunities = []
+    source_results = []
+
+    for source in load_sources():
+        try:
+            found = fetch_feed(source)
+            opportunities.extend(found)
+            source_results.append({
+                "source": source.get("name", source["url"]),
+                "status": "success",
+                "items_found": len(found)
+            })
+        except Exception as error:
+            source_results.append({
+                "source": source.get("name", source["url"]),
+                "status": "error",
+                "message": str(error)
+            })
+
+    unique = {}
+    for item in opportunities:
+        unique[item["url"]] = item
+
+    report = {
+        "project": "U-5 AIRDROP HUNTER",
+        "date": datetime.now(timezone.utc).isoformat(),
+        "budget": "0 EUR",
+        "opportunities": list(unique.values()),
+        "sources": source_results,
+        "security": {
+            "automatic_wallet_connections": False,
+            "automatic_transactions": False,
+            "private_keys_requested": False,
+            "human_review_required": True
+        }
+    }
+
+    write_reports(report)
+
+    print(json.dumps({
+        "opportunities_found": len(report["opportunities"]),
+        "reports_created": [
+            str(JSON_REPORT.relative_to(ROOT)),
+            str(MD_REPORT.relative_to(ROOT))
+        ],
+        "sources": source_results
+    }, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    main()
+    scan()
