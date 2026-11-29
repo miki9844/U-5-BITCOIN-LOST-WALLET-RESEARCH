@@ -1,0 +1,10 @@
+{
+  "wallets": [],
+  "supported_chains": [
+    "ethereum",
+    "bnb",
+    "polygon",
+    "arbitrum",
+    "solana"
+  ]
+}
