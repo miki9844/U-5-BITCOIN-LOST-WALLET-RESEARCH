@@ -22,20 +22,30 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+
       - name: Run Airdrop Hunter
         run: python airdrop_hunter.py
 
-      - name: Verify reports
+      - name: Sync missions
+        run: python mission_manager.py sync
+
+      - name: Verify reports and missions
         run: |
-          echo "Checking generated reports..."
-          ls -la reports/
           test -f reports/latest.json
           test -f reports/latest.md
+          test -f missions.json
+          echo "Reports and missions verified."
 
-      - name: Upload scan report
+      - name: Upload scan report and missions
         uses: actions/upload-artifact@v4
         with:
           name: airdrop-hunter-report
-          path: reports/
+          path: |
+            reports/
+            missions.json
           if-no-files-found: error
           retention-days: 30
+
