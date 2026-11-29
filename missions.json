@@ -1,0 +1,15 @@
+{
+  "project": "U-5 AIRDROP HUNTER",
+  "version": "1.0",
+  "missions": [],
+  "rules": {
+    "budget_eur": 0,
+    "automatic_free_tasks": true,
+    "human_captcha_required": true,
+    "human_verification_required": true,
+    "human_transaction_approval": true,
+    "never_store_seed_phrase": true,
+    "never_sign_without_approval": true,
+    "never_deposit_funds": true
+  }
+}
