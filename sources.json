@@ -1,12 +1,9 @@
 {
-  "project": "U-5 AIRDROP HUNTER",
-  "budget_eur": 0,
-  "scan_interval_hours": 6,
   "sources": [
     {
       "name": "Airdrops.io",
-      "url": "https://airdrops.io/feed/",
-      "type": "rss",
+      "url": "https://airdrops.io/",
+      "type": "web",
       "enabled": true
     },
     {
@@ -23,7 +20,7 @@
     },
     {
       "name": "Layer3",
-      "url": "https://layer3.xyz/",
+      "url": "https://app.layer3.xyz/quests",
       "type": "web",
       "enabled": true
     },
@@ -33,13 +30,5 @@
       "type": "web",
       "enabled": true
     }
-  ],
-  "rules": {
-    "free_only": true,
-    "exclude_paid_tasks": true,
-    "never_request_seed_phrase": true,
-    "never_connect_wallet_automatically": true,
-    "never_sign_transactions": true,
-    "require_human_approval": true
-  }
+  ]
 }
