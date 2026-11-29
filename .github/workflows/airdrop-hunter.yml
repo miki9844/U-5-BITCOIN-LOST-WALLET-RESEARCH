@@ -14,10 +14,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -25,9 +25,17 @@ jobs:
       - name: Run Airdrop Hunter
         run: python airdrop_hunter.py
 
-      - name: Save scan report
+      - name: Verify reports
+        run: |
+          echo "Checking generated reports..."
+          ls -la reports/
+          test -f reports/latest.json
+          test -f reports/latest.md
+
+      - name: Upload scan report
         uses: actions/upload-artifact@v4
         with:
           name: airdrop-hunter-report
           path: reports/
-          if-no-files-found: warn
+          if-no-files-found: error
+          retention-days: 30
